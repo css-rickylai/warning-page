@@ -1,50 +1,26 @@
 /**
  * External Link Warning / Redirect Worker
  * -----------------------------------------
- * Usage:  https://your-worker-domain/?url=<destination>
+ * Used by Cloudflare Zero Trust DNS override policy.
+ * When users try to visit rickylai.xyz, this Worker intercepts and shows a warning.
  *
- * - Reads the `url` query param as the redirect destination.
- * - No domain allowlist: any http/https URL is accepted (by design).
- * - Renders a warning page showing the full destination URL (escaped).
+ * - Hardcoded destination: rickylai.xyz
+ * - Renders a warning page with the destination URL.
  * - User must click "Continue" to proceed — no auto-redirect.
- * - Missing/malformed `url` param shows an error state instead of a blank page.
  */
 
 const PAGE_TITLE = "You're leaving this site";
-const SITE_NAME = "css1983.com"; // change to whatever domain/brand you want shown
+const SITE_NAME = "css1983.com";
+const BLOCKED_DESTINATION = "https://rickylai.xyz"; // Hardcoded; set by Zero Trust DNS override policy
 
 export default {
   async fetch(request) {
-    const requestUrl = new URL(request.url);
-    const rawTarget = requestUrl.searchParams.get("url");
-
-    // --- Validate the destination ---
-    let destination = null;
-    let error = null;
-
-    if (!rawTarget) {
-      error = "No destination URL was provided.";
-    } else {
-      try {
-        const decoded = decodeURIComponent(rawTarget);
-        const parsed = new URL(decoded); // throws if not a valid absolute URL
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-          error = "Only http/https destinations are allowed.";
-        } else {
-          destination = parsed.toString();
-        }
-      } catch (e) {
-        error = "The destination URL is malformed.";
-      }
-    }
-
-    const html = renderPage({ destination, error });
+    const html = renderPage({ destination: BLOCKED_DESTINATION, error: null });
 
     return new Response(html, {
-      status: error ? 400 : 200,
+      status: 200,
       headers: {
         "content-type": "text/html; charset=UTF-8",
-        // Don't let this page get cached with someone else's destination baked in
         "cache-control": "no-store",
       },
     });
@@ -64,28 +40,21 @@ function escapeHtml(str) {
 function renderPage({ destination, error }) {
   const safeDestination = destination ? escapeHtml(destination) : "";
 
-  const bodyContent = error
-    ? `
-      <div class="icon icon-error">&#9888;</div>
-      <h1>Something's not right</h1>
-      <p class="message">${escapeHtml(error)}</p>
-      <a class="btn btn-secondary" href="/">Go back</a>
-    `
-    : `
-      <div class="icon icon-warning">&#8594;</div>
-      <h1>${PAGE_TITLE}</h1>
-      <p class="message">
-        You're about to be redirected away from <strong>${escapeHtml(SITE_NAME)}</strong> to:
-      </p>
-      <div class="url-box">${safeDestination}</div>
-      <p class="submessage">
-        Please make sure you trust this destination before continuing.
-      </p>
-      <div class="actions">
-        <a class="btn btn-primary" href="${safeDestination}" rel="noopener noreferrer">Continue</a>
-        <a class="btn btn-secondary" href="javascript:history.back()">Cancel</a>
-      </div>
-    `;
+  const bodyContent = `
+    <div class="icon icon-warning">&#8594;</div>
+    <h1>${PAGE_TITLE}</h1>
+    <p class="message">
+      You're about to be redirected away from <strong>${escapeHtml(SITE_NAME)}</strong> to:
+    </p>
+    <div class="url-box">${safeDestination}</div>
+    <p class="submessage">
+      Please make sure you trust this destination before continuing.
+    </p>
+    <div class="actions">
+      <a class="btn btn-primary" href="${safeDestination}" rel="noopener noreferrer">Continue</a>
+      <a class="btn btn-secondary" href="javascript:history.back()">Cancel</a>
+    </div>
+  `;
 
   return `<!DOCTYPE html>
 <html lang="en">
